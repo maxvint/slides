@@ -1,0 +1,1935 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Task Context Brief MVP · Internal Design</title>
+    <style>
+      :root {
+        --ink: #0b0d12;
+        --soft: #3a3f4b;
+        --muted: #747b88;
+        --line: rgba(15, 23, 42, 0.11);
+        --blue: #0a84ff;
+        --green: #30d158;
+        --orange: #ff9f0a;
+        --red: #ff453a;
+        --cyan: #00a7c7;
+        --bg: #f6f8fb;
+        --panel: rgba(255, 255, 255, 0.82);
+        --shadow: 0 28px 80px rgba(20, 30, 50, 0.12);
+        --pad: clamp(28px, 5vw, 72px);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+          "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB",
+          "Microsoft YaHei", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        color: var(--ink);
+        background: linear-gradient(180deg, #fbfcff 0%, #eef3f8 100%);
+      }
+
+      button {
+        font: inherit;
+      }
+
+      .deck {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+      }
+
+      .slide {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 24px;
+        padding: var(--pad);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateX(22px) scale(0.986);
+        transition: opacity 300ms ease, transform 300ms ease;
+      }
+
+      .slide.active {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateX(0) scale(1);
+      }
+
+      .dark {
+        color: #f7f9ff;
+        background: linear-gradient(180deg, #080b11 0%, #101620 100%);
+      }
+
+      .top,
+      .bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 28px;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .dark .top,
+      .dark .bottom,
+      .dark .muted {
+        color: rgba(247, 249, 255, 0.62);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .mark {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: conic-gradient(from 140deg, var(--blue), var(--cyan), var(--green), var(--blue));
+        box-shadow: 0 14px 34px rgba(10, 132, 255, 0.26);
+      }
+
+      .content {
+        align-self: center;
+        width: min(1180px, 100%);
+        margin: 0 auto;
+      }
+
+      .center {
+        text-align: center;
+      }
+
+      .eyebrow {
+        margin: 0 0 18px;
+        color: var(--blue);
+        font-size: clamp(14px, 1.4vw, 18px);
+        font-weight: 760;
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+        letter-spacing: 0;
+      }
+
+      h1 {
+        font-size: clamp(48px, 7.1vw, 92px);
+        line-height: 1.02;
+        font-weight: 780;
+      }
+
+      h2 {
+        font-size: clamp(38px, 5.6vw, 76px);
+        line-height: 1.04;
+        font-weight: 780;
+      }
+
+      .compact h2 {
+        font-size: clamp(34px, 5vw, 64px);
+      }
+
+      h3 {
+        font-size: clamp(24px, 2.7vw, 34px);
+        line-height: 1.1;
+        font-weight: 740;
+      }
+
+      .lead {
+        max-width: 900px;
+        margin-top: 26px;
+        color: var(--soft);
+        font-size: clamp(22px, 2.45vw, 32px);
+        line-height: 1.28;
+        font-weight: 520;
+      }
+
+      .dark .lead {
+        color: rgba(247, 249, 255, 0.74);
+      }
+
+      .center .lead {
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      .grid {
+        display: grid;
+        gap: 18px;
+      }
+
+      .two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .four {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .stack {
+        margin-top: 36px;
+      }
+
+      .card,
+      .metric,
+      .node,
+      .lane {
+        border: 1px solid rgba(255, 255, 255, 0.86);
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(20px);
+      }
+
+      .card {
+        border-radius: 28px;
+        padding: clamp(24px, 3vw, 38px);
+      }
+
+      .metric {
+        border-radius: 24px;
+        padding: 26px;
+      }
+
+      .metric strong {
+        display: block;
+        margin-bottom: 10px;
+        font-size: clamp(36px, 4.5vw, 58px);
+        line-height: 1;
+      }
+
+      .metric span,
+      .card p,
+      .node p,
+      .lane p,
+      li {
+        color: var(--muted);
+        font-size: clamp(16px, 1.35vw, 20px);
+        line-height: 1.45;
+      }
+
+      .dark .card,
+      .dark .metric,
+      .dark .node,
+      .dark .lane {
+        background: rgba(255, 255, 255, 0.08);
+        border-color: rgba(255, 255, 255, 0.13);
+        box-shadow: none;
+      }
+
+      .dark .metric span,
+      .dark .card p,
+      .dark .node p,
+      .dark .lane p,
+      .dark li {
+        color: rgba(247, 249, 255, 0.66);
+      }
+
+      .list {
+        display: grid;
+        gap: 15px;
+        margin: 24px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .list li {
+        display: grid;
+        grid-template-columns: 26px 1fr;
+        gap: 14px;
+        align-items: start;
+        color: var(--soft);
+      }
+
+      .dark .list li {
+        color: rgba(247, 249, 255, 0.86);
+      }
+
+      .strike-list .list li {
+        color: rgba(247, 249, 255, 0.9);
+        text-decoration: line-through;
+        text-decoration-thickness: 3px;
+        text-decoration-color: rgba(247, 249, 255, 0.9);
+        text-decoration-skip-ink: none;
+      }
+
+      .dark .strike-list h3 {
+        color: rgba(247, 249, 255, 0.9);
+      }
+
+      .dot {
+        width: 20px;
+        height: 20px;
+        margin-top: 4px;
+        border-radius: 50%;
+        background: var(--blue);
+        box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.72);
+      }
+
+      .problem-map {
+        display: grid;
+        grid-template-columns: 1fr 80px 1fr;
+        gap: 18px;
+        align-items: center;
+        margin-top: 44px;
+      }
+
+      .arrow {
+        position: relative;
+        height: 2px;
+        background: rgba(10, 132, 255, 0.35);
+      }
+
+      .arrow::after {
+        content: "";
+        position: absolute;
+        right: -1px;
+        top: -5px;
+        width: 12px;
+        height: 12px;
+        border-top: 2px solid rgba(10, 132, 255, 0.65);
+        border-right: 2px solid rgba(10, 132, 255, 0.65);
+        transform: rotate(45deg);
+      }
+
+      .source-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .source {
+        min-height: 130px;
+        border-radius: 22px;
+        padding: 22px;
+        background: #ffffff;
+        border: 1px solid var(--line);
+      }
+
+      .source b {
+        display: block;
+        margin-bottom: 10px;
+        color: var(--ink);
+        font-size: 23px;
+      }
+
+      .source span {
+        color: var(--muted);
+        line-height: 1.4;
+      }
+
+      .diagram {
+        margin-top: 30px;
+        display: grid;
+        grid-template-columns: 0.95fr 1.1fr 0.95fr;
+        gap: 18px;
+        align-items: stretch;
+      }
+
+      .lane {
+        border-radius: 28px;
+        padding: 22px;
+        min-height: 340px;
+      }
+
+      .lane h3 {
+        margin-bottom: 14px;
+      }
+
+      .pill-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 22px;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+        border-radius: 999px;
+        padding: 0 15px;
+        background: rgba(10, 132, 255, 0.1);
+        color: var(--blue);
+        font-weight: 720;
+        font-size: 14px;
+      }
+
+      .node-stack {
+        display: grid;
+        gap: 10px;
+      }
+
+      .node {
+        border-radius: 22px;
+        padding: 16px 18px;
+      }
+
+      .compact .diagram {
+        margin-top: 24px;
+      }
+
+      .compact .lane {
+        min-height: 318px;
+        padding: 20px;
+      }
+
+      .compact .node {
+        padding: 12px 16px;
+      }
+
+      .compact .node b {
+        margin-bottom: 3px;
+      }
+
+      .node b {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 20px;
+      }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 12px;
+        margin-top: 42px;
+      }
+
+      .step {
+        position: relative;
+        min-height: 176px;
+        padding: 20px;
+        border-radius: 22px;
+        background: #fff;
+        border: 1px solid var(--line);
+        box-shadow: 0 20px 52px rgba(18, 26, 45, 0.08);
+      }
+
+      .step::after {
+        content: "";
+        position: absolute;
+        right: -12px;
+        top: 50%;
+        width: 12px;
+        height: 2px;
+        background: rgba(10, 132, 255, 0.38);
+      }
+
+      .step:last-child::after {
+        display: none;
+      }
+
+      .step b {
+        display: block;
+        margin-bottom: 12px;
+        color: var(--blue);
+        font-size: 14px;
+      }
+
+      .step strong {
+        display: block;
+        margin-bottom: 10px;
+        font-size: clamp(18px, 1.8vw, 24px);
+        line-height: 1.12;
+      }
+
+      .step span {
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.36;
+      }
+
+      .schema {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+        margin-top: 36px;
+      }
+
+      .schema .node {
+        min-height: 150px;
+        background: #fff;
+        border: 1px solid var(--line);
+        box-shadow: 0 18px 44px rgba(18, 26, 45, 0.07);
+      }
+
+      .connect-note {
+        margin-top: 20px;
+        padding: 20px 24px;
+        border-radius: 22px;
+        background: #101620;
+        color: #fff;
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        align-items: center;
+      }
+
+      .connect-note span {
+        color: rgba(255, 255, 255, 0.68);
+        font-size: 17px;
+        line-height: 1.4;
+      }
+
+      .model-detail {
+        display: grid;
+        grid-template-columns: 0.9fr 1.1fr;
+        gap: 22px;
+        align-items: stretch;
+        margin-top: 32px;
+      }
+
+      .model-role {
+        min-height: 480px;
+        display: grid;
+        align-content: space-between;
+      }
+
+      .model-role h3 {
+        margin-bottom: 16px;
+      }
+
+      .field-list {
+        display: grid;
+        gap: 10px;
+        margin-top: 20px;
+      }
+
+      .field {
+        display: grid;
+        grid-template-columns: 155px 1fr;
+        gap: 14px;
+        align-items: start;
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .field b {
+        color: var(--ink);
+        font-size: 16px;
+      }
+
+      .field span {
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1.38;
+      }
+
+      .example {
+        min-height: 480px;
+        border-radius: 28px;
+        padding: 24px;
+        background: #101620;
+        color: #f7f9ff;
+        box-shadow: 0 28px 78px rgba(10, 14, 22, 0.18);
+      }
+
+      .example h3 {
+        margin-bottom: 18px;
+      }
+
+      .example pre {
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: rgba(247, 249, 255, 0.82);
+        font-family:
+          "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono",
+          monospace;
+        font-size: clamp(12px, 1.05vw, 15px);
+        line-height: 1.55;
+      }
+
+      .example .key {
+        color: #8fc7ff;
+      }
+
+      .example .value {
+        color: #b8f7c9;
+      }
+
+      .example .muted-code {
+        color: rgba(247, 249, 255, 0.45);
+      }
+
+      .relationship {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .relation-chip {
+        display: inline-flex;
+        min-height: 38px;
+        align-items: center;
+        border-radius: 999px;
+        padding: 0 14px;
+        background: rgba(10, 132, 255, 0.1);
+        color: var(--blue);
+        font-weight: 730;
+        font-size: 14px;
+      }
+
+      .brief {
+        display: grid;
+        grid-template-columns: 0.95fr 1.05fr;
+        gap: 22px;
+        align-items: stretch;
+        margin-top: 36px;
+      }
+
+      .mock {
+        min-height: 460px;
+        border-radius: 36px;
+        padding: 18px;
+        background: #101620;
+        box-shadow: 0 30px 88px rgba(10, 14, 22, 0.2);
+      }
+
+      .paper {
+        height: 100%;
+        border-radius: 25px;
+        background: #fbfcff;
+        padding: 26px;
+        color: var(--ink);
+      }
+
+      .paper h3 {
+        margin-bottom: 18px;
+      }
+
+      .brief-row {
+        padding: 15px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .brief-row b {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+        margin-bottom: 6px;
+      }
+
+      .brief-row p {
+        color: var(--ink);
+        font-size: 17px;
+        line-height: 1.42;
+      }
+
+      .refs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .ref {
+        border-radius: 999px;
+        padding: 6px 9px;
+        background: rgba(10, 132, 255, 0.09);
+        color: var(--blue);
+        font-size: 12px;
+        font-weight: 720;
+      }
+
+      .checks {
+        display: grid;
+        gap: 14px;
+      }
+
+      .check {
+        display: grid;
+        grid-template-columns: 36px 1fr;
+        gap: 14px;
+        align-items: start;
+        padding: 20px;
+        border-radius: 20px;
+        background: #fff;
+        border: 1px solid var(--line);
+      }
+
+      .check i {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: rgba(48, 209, 88, 0.14);
+        position: relative;
+      }
+
+      .check i::after {
+        content: "";
+        position: absolute;
+        left: 9px;
+        top: 7px;
+        width: 10px;
+        height: 6px;
+        border-left: 3px solid #1a7f37;
+        border-bottom: 3px solid #1a7f37;
+        transform: rotate(-45deg);
+      }
+
+      .check b {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 19px;
+      }
+
+      .check span {
+        color: var(--muted);
+        line-height: 1.42;
+      }
+
+      .roadmap {
+        display: grid;
+        gap: 14px;
+        margin-top: 36px;
+      }
+
+      .app-demo {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        gap: 18px;
+        margin-top: 32px;
+        min-height: 520px;
+        border-radius: 34px;
+        padding: 18px;
+        background: #101620;
+        box-shadow: 0 30px 88px rgba(10, 14, 22, 0.18);
+      }
+
+      .task-sidebar,
+      .task-detail {
+        border-radius: 24px;
+        background: #f8fafc;
+        overflow: hidden;
+      }
+
+      .task-sidebar {
+        padding: 18px;
+        display: grid;
+        grid-template-rows: auto 1fr;
+        gap: 14px;
+      }
+
+      .demo-search {
+        min-height: 44px;
+        border-radius: 14px;
+        background: #eef3f8;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      .task-list {
+        display: grid;
+        gap: 10px;
+        align-content: start;
+      }
+
+      .task-item {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 14px;
+        background: #fff;
+        text-align: left;
+      }
+
+      .task-item.active {
+        border-color: rgba(10, 132, 255, 0.42);
+        background: rgba(10, 132, 255, 0.08);
+      }
+
+      .task-item b {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 16px;
+      }
+
+      .task-meta {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-start;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 720;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        border-radius: 999px;
+        padding: 0 9px;
+        background: rgba(48, 209, 88, 0.13);
+        color: #1a7f37;
+      }
+
+      .status-pill.warn {
+        background: rgba(255, 159, 10, 0.14);
+        color: #9a5b00;
+      }
+
+      .task-detail {
+        padding: 22px;
+        display: grid;
+        grid-template-rows: auto auto 1fr;
+        gap: 16px;
+      }
+
+      .detail-header {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: start;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .detail-header h3 {
+        font-size: 30px;
+        margin-bottom: 8px;
+      }
+
+      .detail-header p {
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .source-strip {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .source-token {
+        display: inline-flex;
+        align-items: center;
+        min-height: 34px;
+        border-radius: 999px;
+        padding: 0 12px;
+        background: rgba(10, 132, 255, 0.1);
+        color: var(--blue);
+        font-size: 13px;
+        font-weight: 760;
+      }
+
+      .detail-grid {
+        display: grid;
+        grid-template-columns: 1fr 0.82fr;
+        gap: 14px;
+        min-height: 0;
+      }
+
+      .brief-card,
+      .feedback-card {
+        border-radius: 20px;
+        border: 1px solid var(--line);
+        background: #fff;
+        padding: 18px;
+      }
+
+      .brief-card h4,
+      .feedback-card h4 {
+        margin: 0 0 12px;
+        font-size: 20px;
+      }
+
+      .brief-mini-row {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .brief-mini-row b {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+
+      .brief-mini-row p {
+        color: var(--ink);
+        font-size: 15px;
+        line-height: 1.38;
+      }
+
+      .source-ref {
+        display: inline-flex;
+        margin-top: 7px;
+        border-radius: 999px;
+        padding: 5px 8px;
+        background: rgba(10, 132, 255, 0.08);
+        color: var(--blue);
+        font-size: 12px;
+        font-weight: 760;
+      }
+
+      .feedback-card {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+      }
+
+      .feedback-item {
+        border-radius: 16px;
+        background: #f3f6fa;
+        padding: 14px;
+      }
+
+      .feedback-item b {
+        display: block;
+        margin-bottom: 6px;
+      }
+
+      .feedback-item span {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.38;
+      }
+
+      .feedback-compose {
+        border-radius: 16px;
+        border: 1px solid rgba(10, 132, 255, 0.18);
+        background: rgba(10, 132, 255, 0.04);
+        padding: 14px;
+      }
+
+      .feedback-compose label {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 760;
+      }
+
+      .feedback-compose textarea {
+        width: 100%;
+        min-height: 82px;
+        resize: none;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px;
+        color: var(--ink);
+        background: #fff;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.35;
+        outline: none;
+      }
+
+      .feedback-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+      }
+
+      .feedback-actions span {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .submit-feedback {
+        border: 0;
+        border-radius: 999px;
+        padding: 8px 14px;
+        background: var(--blue);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 760;
+      }
+
+      .mile {
+        display: grid;
+        grid-template-columns: 110px 1fr auto;
+        gap: 22px;
+        align-items: center;
+        padding: 20px 24px;
+        border-radius: 22px;
+        background: #fff;
+        border: 1px solid var(--line);
+        box-shadow: 0 18px 44px rgba(18, 26, 45, 0.07);
+      }
+
+      .mile b {
+        color: var(--blue);
+        font-size: 20px;
+      }
+
+      .mile strong {
+        font-size: 24px;
+      }
+
+      .mile span {
+        color: var(--muted);
+      }
+
+      .controls {
+        position: fixed;
+        right: 26px;
+        bottom: 22px;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(18px);
+        box-shadow: 0 18px 48px rgba(20, 30, 50, 0.14);
+      }
+
+      .btn {
+        width: 40px;
+        height: 40px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(15, 23, 42, 0.06);
+        color: var(--ink);
+        cursor: pointer;
+        font-size: 21px;
+      }
+
+      .counter {
+        min-width: 58px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 720;
+      }
+
+      .progress {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 3px;
+        background: rgba(15, 23, 42, 0.08);
+        z-index: 31;
+      }
+
+      .bar {
+        height: 100%;
+        width: 0;
+        background: linear-gradient(90deg, var(--blue), var(--cyan), var(--green));
+        transition: width 220ms ease;
+      }
+
+      @media (max-width: 940px) {
+        html,
+        body {
+          overflow: auto;
+        }
+
+        .deck {
+          height: auto;
+        }
+
+        .slide {
+          position: relative;
+          min-height: 100vh;
+          padding-bottom: 116px;
+          display: none;
+          opacity: 1;
+          pointer-events: auto;
+          transform: none;
+        }
+
+        .slide.active {
+          display: grid;
+        }
+
+        .two,
+        .three,
+        .four,
+        .problem-map,
+        .source-grid,
+        .diagram,
+        .flow,
+        .schema,
+        .brief,
+        .app-demo,
+        .detail-grid,
+        .model-detail {
+          grid-template-columns: 1fr;
+        }
+
+        .model-role,
+        .example {
+          min-height: auto;
+        }
+
+        .arrow,
+        .step::after {
+          display: none;
+        }
+
+        .mile {
+          grid-template-columns: 1fr;
+        }
+
+        .controls {
+          right: 14px;
+          bottom: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="deck">
+      <section class="slide dark active" data-title="目标">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>AI Task Context Brief MVP</div>
+          <span>Internal Design Review</span>
+        </div>
+        <div class="content center">
+          <p class="eyebrow">One Capability First</p>
+          <h1>先让 AI 读懂 task，<br />再谈自动推进。</h1>
+          <p class="lead">
+            MVP 只验证一个问题：围绕一个真实 task，AI 是否能生成准确、可追溯、
+            可被团队采纳的 context brief。
+          </p>
+          <div class="grid three stack">
+            <div class="metric"><strong>Notion</strong><span>task / project / milestone 的事实源</span></div>
+            <div class="metric"><strong>Slack</strong><span>讨论过程、thread、permalink</span></div>
+            <div class="metric"><strong>Meeting</strong><span>决策原因、行动项、风险</span></div>
+          </div>
+        </div>
+        <div class="bottom"><span>01</span><span>Notion-first Orchestrator</span></div>
+      </section>
+
+      <section class="slide" data-title="当前问题">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Current Problem</div>
+          <span>不是缺数据，是缺可用上下文</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Root Cause</p>
+          <h2>AI 现在看不到一个 task 的完整工作现场。</h2>
+          <div class="problem-map">
+            <div class="card">
+              <h3>原始材料分散</h3>
+              <div class="source-grid stack">
+                <div class="source"><b>Notion</b><span>状态、文档、里程碑</span></div>
+                <div class="source"><b>Slack</b><span>thread、讨论、临时结论</span></div>
+                <div class="source"><b>Meeting</b><span>背景、权衡、决策原因</span></div>
+              </div>
+            </div>
+            <div class="arrow"></div>
+            <div class="card">
+              <h3>直接接给 AI 会失败</h3>
+              <ul class="list">
+                <li><span class="dot"></span><span>上下文太长，无法稳定复现</span></li>
+                <li><span class="dot"></span><span>Slack channel 噪音污染判断</span></li>
+                <li><span class="dot"></span><span>没有 source ref，结论无法审计</span></li>
+                <li><span class="dot"></span><span>人类纠错无法沉淀</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>02</span><span>Data alone is not context</span></div>
+      </section>
+
+      <section class="slide dark" data-title="边界">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Boundary</div>
+          <span>先避免做错系统</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Decision</p>
+          <h2>不做新的工作流平台。<br />不替代 source of truth。</h2>
+          <div class="grid two stack">
+            <div class="card strike-list">
+              <h3>MVP 不做</h3>
+              <ul class="list">
+                <li><span class="dot"></span><span>新的 task 看板</span></li>
+                <li><span class="dot"></span><span>完整公司知识库</span></li>
+                <li><span class="dot"></span><span>AI 自动改 Notion / Slack</span></li>
+                <li><span class="dot"></span><span>所有历史数据全量 backfill</span></li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>MVP 只做</h3>
+              <ul class="list">
+                <li><span class="dot"></span><span>同步必要来源</span></li>
+                <li><span class="dot"></span><span>构建 task context bundle</span></li>
+                <li><span class="dot"></span><span>生成带引用的 brief</span></li>
+                <li><span class="dot"></span><span>收集结构化反馈</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>03</span><span>Scope protects quality</span></div>
+      </section>
+
+      <section class="slide compact" data-title="解决方案">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Solution Shape</div>
+          <span>Notion-first Orchestrator</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Architecture</p>
+          <h2>保留原系统事实源，新增 AI 上下文层。</h2>
+          <div class="diagram">
+            <div class="lane">
+              <h3>Source of Truth</h3>
+              <p>原系统继续负责事实和协作入口。</p>
+              <div class="pill-list">
+                <span class="pill">Notion Task</span>
+                <span class="pill">Notion Page</span>
+                <span class="pill">Slack Thread</span>
+                <span class="pill">Meeting Transcript</span>
+              </div>
+            </div>
+            <div class="lane">
+              <h3>Context Graph</h3>
+              <div class="node-stack">
+                <div class="node"><b>SourceSnapshot</b><p>保存可复现的同步快照</p></div>
+                <div class="node"><b>ContextChunk</b><p>长文本切片、摘要、embedding</p></div>
+                <div class="node"><b>ExtractedFact</b><p>decision / blocker / open question</p></div>
+                <div class="node"><b>TaskSourceLink</b><p>人工绑定优先，候选来源可拒绝</p></div>
+              </div>
+            </div>
+            <div class="lane">
+              <h3>AI Output</h3>
+              <p>AI 不直接读全部原文，而是读取结构化 context bundle。</p>
+              <div class="pill-list">
+                <span class="pill">Context API</span>
+                <span class="pill">Brief JSON</span>
+                <span class="pill">Markdown Brief</span>
+                <span class="pill">Feedback</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>04</span><span>Orchestrator, not replacement</span></div>
+      </section>
+
+      <section class="slide" data-title="数据模型">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Data Model</div>
+          <span>只保留 AI 工作必需的数据</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Minimal Schema</p>
+          <h2>数据模型围绕 brief 质量设计。</h2>
+          <div class="schema">
+            <div class="node"><b>Task</b><p>Notion task mirror，状态仍以 Notion 为准。</p></div>
+            <div class="node"><b>Source</b><p>统一表示 Notion、Slack、Meeting 来源。</p></div>
+            <div class="node"><b>TaskSourceLink</b><p>source 与 task 的绑定、候选、拒绝关系。</p></div>
+            <div class="node"><b>SourceSnapshot</b><p>每次同步的可复现原始快照。</p></div>
+            <div class="node"><b>ContextChunk</b><p>切片、摘要、embedding、时间戳。</p></div>
+            <div class="node"><b>ExtractedFact</b><p>关键决策、风险、blocker、open question。</p></div>
+            <div class="node"><b>Brief</b><p>版本化输出、source refs、prompt version。</p></div>
+            <div class="node"><b>BriefFeedback</b><p>accepted、wrong fact、missing context 等纠错。</p></div>
+          </div>
+          <div class="connect-note">
+            <strong>关键边界</strong>
+            <span>本系统不是新的事实源；它保存的是 AI 生成、检索、追踪和改进所必需的派生上下文。</span>
+          </div>
+        </div>
+        <div class="bottom"><span>05</span><span>Derived context, not duplicated truth</span></div>
+      </section>
+
+      <section class="slide" data-title="Brief 形态">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Brief Contract</div>
+          <span>输出不是全文总结</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Output Contract</p>
+          <h2>Brief 是 task 的决策上下文。</h2>
+          <div class="brief">
+            <div class="mock">
+              <div class="paper">
+                <h3>Task Brief</h3>
+                <div class="brief-row"><b>Summary</b><p>一句话说明 task 当前是什么。</p></div>
+                <div class="brief-row"><b>Current State</b><p>当前进度、最近变化、状态冲突。</p><div class="refs"><span class="ref">Notion</span><span class="ref">Slack T34</span></div></div>
+                <div class="brief-row"><b>Key Decisions</b><p>已经发生的关键决策和依据。</p><div class="refs"><span class="ref">Meeting 18:42</span></div></div>
+                <div class="brief-row"><b>Missing Context</b><p>AI 不知道什么，需要人补充什么。</p></div>
+              </div>
+            </div>
+            <div class="checks">
+              <div class="check"><i></i><div><b>事实、推断、建议分开</b><span>不能把模型判断伪装成已有事实。</span></div></div>
+              <div class="check"><i></i><div><b>关键结论必须有来源</b><span>没有 source ref 就进入 Missing Context。</span></div></div>
+              <div class="check"><i></i><div><b>冲突明确标记</b><span>Notion 与 Slack / Meeting 不一致时不自动合并。</span></div></div>
+              <div class="check"><i></i><div><b>输出同时保存 JSON 和 Markdown</b><span>Markdown 给人看，JSON 给系统复用。</span></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>06</span><span>Readable, structured, traceable</span></div>
+      </section>
+
+      <section class="slide" data-title="Task">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · Task</div>
+          <span>Notion task 的本地镜像</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 01</p>
+          <h2>Task 是 brief 的工作对象。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它解决什么问题</h3>
+                <p>AI 生成 brief 前，必须先知道“这个任务是谁、当前状态是什么、属于哪个 project / milestone”。Task 只镜像 Notion，不取代 Notion。</p>
+                <div class="field-list">
+                  <div class="field"><b>notion_page_id</b><span>回到 Notion source of truth 的外部 ID。</span></div>
+                  <div class="field"><b>title / status</b><span>brief 的标题和当前状态入口。</span></div>
+                  <div class="field"><b>owner_ids</b><span>后续 review、反馈、责任人判断要用。</span></div>
+                  <div class="field"><b>last_synced_at</b><span>判断本地 mirror 是否过期。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Task -> TaskSourceLink</span>
+                <span class="relation-chip">Task -> Brief</span>
+                <span class="relation-chip">Task -> Feedback</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "task_42",
+  "notion_page_id": "notion_9af3",
+  "title": "Portfolio AI Monitor MVP",
+  "status": "in_progress",
+  "owner_ids": ["max"],
+  "project_id": "project_ai_ops",
+  "milestone_id": "mvp_01",
+  "priority": "high",
+  "last_synced_at": "2026-05-26T09:30:00Z"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>07</span><span>Task is mirrored, not owned</span></div>
+      </section>
+
+      <section class="slide" data-title="Source">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · Source</div>
+          <span>统一表示外部来源</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 02</p>
+          <h2>Source 告诉系统：上下文从哪里来。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它解决什么问题</h3>
+                <p>Notion page、Slack thread、meeting transcript 格式完全不同。Source 把它们统一成可同步、可引用、可审计的来源对象。</p>
+                <div class="field-list">
+                  <div class="field"><b>type</b><span>notion_page / slack_thread / meeting_transcript 等。</span></div>
+                  <div class="field"><b>external_id</b><span>外部系统里的真实 ID。</span></div>
+                  <div class="field"><b>url</b><span>brief 中 source ref 可跳回原始材料。</span></div>
+                  <div class="field"><b>sync_status</b><span>同步成功、失败、stale 都要显式记录。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Source -> Snapshot</span>
+                <span class="relation-chip">Source -> TaskSourceLink</span>
+                <span class="relation-chip">Source -> ExtractedFact</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "src_meeting_18",
+  "type": "meeting_transcript",
+  "external_id": "fireflies_meeting_18",
+  "url": "https://fireflies.ai/meetings/18",
+  "title": "AI Context Brief MVP Review",
+  "author_id": "alex",
+  "visibility": "team_internal",
+  "sync_status": "synced",
+  "last_synced_at": "2026-05-26T09:35:00Z"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>08</span><span>Every claim needs a source</span></div>
+      </section>
+
+      <section class="slide" data-title="TaskSourceLink">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · TaskSourceLink</div>
+          <span>source 与 task 的关系</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 03</p>
+          <h2>TaskSourceLink 控制哪些材料能进入 brief。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它解决什么问题</h3>
+                <p>一个 Slack channel 里有大量噪音。TaskSourceLink 把“人工确认的上下文”和“自动候选材料”分开，避免把无关内容塞进 brief。</p>
+                <div class="field-list">
+                  <div class="field"><b>link_type</b><span>manual / auto_candidate / confirmed / rejected。</span></div>
+                  <div class="field"><b>relevance_score</b><span>自动候选来源的相关性分数。</span></div>
+                  <div class="field"><b>created_by</b><span>谁绑定或确认了这个来源。</span></div>
+                  <div class="field"><b>rule</b><span>manual 和 confirmed 优先；rejected 不再推荐给同一 task。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Task + Source</span>
+                <span class="relation-chip">Manual beats auto</span>
+                <span class="relation-chip">Rejected blocks noise</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "link_101",
+  "task_id": "task_42",
+  "source_id": "src_meeting_18",
+  "link_type": "manual",
+  "relevance_score": 1.0,
+  "created_by": "max",
+  "note": "这次会议明确了 MVP 不做自动推进，只验证 brief 质量。",
+  "created_at": "2026-05-26T09:40:00Z"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>09</span><span>Relevance is explicit</span></div>
+      </section>
+
+      <section class="slide" data-title="SourceSnapshot">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · SourceSnapshot</div>
+          <span>可复现的同步快照</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 04</p>
+          <h2>SourceSnapshot 让 AI 输出可复现。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它解决什么问题</h3>
+                <p>Notion 和 Slack 会变。如果 brief 只实时读取外部 API，几天后就无法解释“AI 当时为什么这样写”。Snapshot 固定当时读到的内容。</p>
+                <div class="field-list">
+                  <div class="field"><b>snapshot_hash</b><span>判断内容是否变化，避免重复处理。</span></div>
+                  <div class="field"><b>raw_text</b><span>给 chunk / summary / fact 抽取使用。</span></div>
+                  <div class="field"><b>raw_json</b><span>保留 Slack ts、speaker、Notion block 等结构。</span></div>
+                  <div class="field"><b>captured_at</b><span>标记这份上下文的时间点。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Source -> Snapshot</span>
+                <span class="relation-chip">Snapshot -> Chunk</span>
+                <span class="relation-chip">Snapshot -> Audit</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "snap_88",
+  "source_id": "src_meeting_18",
+  "snapshot_hash": "sha256:9b2a...",
+  "raw_text": "00:18:42 Alex: MVP 先验证 AI brief 准确度，不进入自动改 Notion / Slack。",
+  "raw_json": {
+    "speaker": "alex",
+    "timestamp": "00:18:42",
+    "provider": "fireflies",
+    "meeting_title": "AI Context Brief MVP Review"
+  },
+  "captured_at": "2026-05-26T10:00:00Z"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>10</span><span>Snapshots make claims auditable</span></div>
+      </section>
+
+      <section class="slide" data-title="ContextChunk">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · ContextChunk</div>
+          <span>长文本变成可检索片段</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 05</p>
+          <h2>ContextChunk 是 AI 实际读取的材料单位。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它解决什么问题</h3>
+                <p>会议文字稿和 Slack thread 太长。Chunk 把长内容切成可摘要、可检索、可引用的小段，避免 brief 生成时塞入全部原文。</p>
+                <div class="field-list">
+                  <div class="field"><b>content</b><span>这一小段原文。</span></div>
+                  <div class="field"><b>summary</b><span>这一段的压缩摘要。</span></div>
+                  <div class="field"><b>embedding</b><span>用于相关性检索。</span></div>
+                  <div class="field"><b>timestamp / speaker</b><span>会议来源可以定位到具体说话人和时间。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Snapshot -> Chunk</span>
+                <span class="relation-chip">Chunk -> ExtractedFact</span>
+                <span class="relation-chip">Chunk -> Brief source ref</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "chunk_302",
+  "source_snapshot_id": "snap_88",
+  "task_id": "task_42",
+  "content": "Alex: MVP 先验证 AI brief 准确度，不进入自动改 Notion / Slack。",
+  "summary": "第一版只验证 brief 质量，不进入自动执行。",
+  "timestamp_start": "00:18:42",
+  "timestamp_end": "00:19:20",
+  "speaker": "alex"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>11</span><span>Small chunks beat raw dumps</span></div>
+      </section>
+
+      <section class="slide" data-title="ExtractedFact">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · ExtractedFact</div>
+          <span>从原文抽出的结构化事实</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 06</p>
+          <h2>ExtractedFact 把“原文”变成“可判断的事实”。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它长什么样</h3>
+                <p>它不是 brief，也不是全文摘要。它是一条从 source 中抽出的结构化事实，例如一个 decision、blocker、risk 或 open question。</p>
+                <div class="field-list">
+                  <div class="field"><b>fact_type</b><span>decision / action_item / blocker / risk / open_question / status_update。</span></div>
+                  <div class="field"><b>content</b><span>被抽取出来的事实内容。</span></div>
+                  <div class="field"><b>confidence</b><span>模型对抽取结果的置信度，不等于事实可靠度。</span></div>
+                  <div class="field"><b>source_ref</b><span>这个事实来自哪条 Slack、哪段会议、哪个 Notion block。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Fact is evidence</span>
+                <span class="relation-chip">Brief consumes facts</span>
+                <span class="relation-chip">Refs prevent hallucination</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "fact_501",
+  "task_id": "task_42",
+  "source_id": "src_meeting_18",
+  "chunk_id": "chunk_302",
+  "fact_type": "decision",
+  "content": "MVP 先验证 AI brief 准确度，不进入自动改 Notion / Slack。",
+  "confidence": 0.91,
+  "source_ref": {
+    "type": "meeting_timestamp",
+    "url": "https://fireflies.ai/meetings/18",
+    "timestamp": "00:18:42"
+  }
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>12</span><span>Facts are extracted, not invented</span></div>
+      </section>
+
+      <section class="slide" data-title="Brief">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · Brief</div>
+          <span>最终给人看的 task context</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 07</p>
+          <h2>Brief 是 task 的标准上下文结构。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它长什么样</h3>
+                <p>Brief 不是普通总结，而是一份固定结构的 task context。它先回答 task 当前是什么，再列出决策、更新、问题、风险和缺失信息。</p>
+                <div class="field-list">
+                  <div class="field"><b>summary</b><span>一句话说明这个 task 当前是什么。</span></div>
+                  <div class="field"><b>current_state</b><span>当前进展、状态、最近变化。</span></div>
+                  <div class="field"><b>key_decisions</b><span>已经发生的关键决策，每条都必须有 source_ref。</span></div>
+                  <div class="field"><b>missing_context</b><span>AI 明确不知道、需要人补充的信息。</span></div>
+                  <div class="field"><b>source_refs</b><span>所有关键结论引用的来源集合。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">ExtractedFact -> Brief</span>
+                <span class="relation-chip">Brief -> Feedback</span>
+                <span class="relation-chip">Every claim -> source_ref</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Brief JSON Example</h3>
+              <pre>{
+  "summary": "Portfolio AI Monitor MVP 当前只验证 brief 质量，不进入自动推进 task。",
+  "current_state": "Notion 状态为 in_progress，当前等待 owner 确认验收标准。",
+  "key_decisions": [
+    {
+      "text": "第一版不做新的 task 看板，Notion 仍是 source of truth。",
+      "source_ref": "meeting_18#00:12:10"
+    },
+    {
+      "text": "MVP 先验证 AI brief 准确度，不进入自动改 Notion / Slack。",
+      "source_ref": "meeting_18#00:18:42"
+    }
+  ],
+  "blockers": [
+    {
+      "text": "10 个真实 task 样本还未最终确定。",
+      "source_ref": "slack_t34"
+    }
+  ],
+  "missing_context": [
+    "缺少 owner 对 accepted / partially accepted 标准的确认。"
+  ],
+  "source_refs": [
+    "notion_9af3",
+    "slack_t34",
+    "meeting_18#00:18:42"
+  ]
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>13</span><span>Briefs are versioned outputs</span></div>
+      </section>
+
+      <section class="slide" data-title="BriefFeedback">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Model · BriefFeedback</div>
+          <span>让系统自主进化的输入</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Data Model 08</p>
+          <h2>BriefFeedback 把人类纠错变成系统记忆。</h2>
+          <div class="model-detail">
+            <div class="card model-role">
+              <div>
+                <h3>它长什么样</h3>
+                <p>Feedback 不是一句聊天评论，而是结构化纠错。它告诉系统这次 brief 哪里错了、正确内容是什么、以后应该如何避免。</p>
+                <div class="field-list">
+                  <div class="field"><b>feedback_type</b><span>accepted / missing_context / wrong_fact / source_mismatch 等。</span></div>
+                  <div class="field"><b>comment</b><span>人类自然语言解释。</span></div>
+                  <div class="field"><b>corrected_content</b><span>可以被下一轮 brief 使用的修正事实。</span></div>
+                  <div class="field"><b>created_by</b><span>谁给的反馈，后续可按 owner 权重处理。</span></div>
+                </div>
+              </div>
+              <div class="relationship">
+                <span class="relation-chip">Feedback -> Memory</span>
+                <span class="relation-chip">Feedback -> Retrieval rule</span>
+                <span class="relation-chip">Feedback -> Better brief</span>
+              </div>
+            </div>
+            <div class="example">
+              <h3>Example</h3>
+              <pre>{
+  "id": "feedback_901",
+  "brief_id": "brief_700",
+  "task_id": "task_42",
+  "feedback_type": "wrong_fact",
+  "comment": "blocker 写错了。真正 blocker 不是 Slack thread 归属，而是 10 个真实 task 样本还没定。",
+  "corrected_content": {
+    "blocker": "10 个真实 task 样本还未最终确定。",
+    "source_ref": "slack_t34",
+    "rule": "下次生成 brief 时，blocker 优先使用 owner feedback 修正后的事实。"
+  },
+  "created_by": "max",
+  "created_at": "2026-05-26T11:00:00Z"
+}</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom"><span>14</span><span>Feedback is the evolution loop</span></div>
+      </section>
+
+      <section class="slide" data-title="生成流程">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Brief Pipeline</div>
+          <span>从 source 到 brief</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Flow</p>
+          <h2>每一步都解决一个具体失败点。</h2>
+          <div class="flow">
+            <div class="step"><b>01</b><strong>Read Task</strong><span>读取 Notion mirror，确定 task 当前状态。</span></div>
+            <div class="step"><b>02</b><strong>Load Sources</strong><span>人工绑定 source 优先，高相关候选补充。</span></div>
+            <div class="step"><b>03</b><strong>Build Context</strong><span>读取 snapshot、chunk、extracted facts。</span></div>
+            <div class="step"><b>04</b><strong>Generate JSON</strong><span>AI 先输出结构化 brief，避免自由发挥。</span></div>
+            <div class="step"><b>05</b><strong>Validate Refs</strong><span>关键结论必须有 source ref，否则不发布。</span></div>
+            <div class="step"><b>06</b><strong>Review</strong><span>人类确认或纠错，feedback 落库。</span></div>
+          </div>
+        </div>
+        <div class="bottom"><span>15</span><span>Pipeline with guardrails</span></div>
+      </section>
+
+      <section class="slide" data-title="UI Demo">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>UI Demo</div>
+          <span>task 列表与展开详情</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Product Shape</p>
+          <h2>团队看到的是 task，不是底层数据模型。</h2>
+          <div class="app-demo">
+            <aside class="task-sidebar">
+              <div class="demo-search">Search tasks, sources, owners</div>
+              <div class="task-list">
+                <div class="task-item active">
+                  <b>Portfolio AI Monitor MVP</b>
+                  <div class="task-meta">
+                    <span class="status-pill">in_progress</span>
+                    <span>max</span>
+                    <span>Brief v3</span>
+                  </div>
+                </div>
+                <div class="task-item">
+                  <b>Web3 Deal Flow Parser</b>
+                  <div class="task-meta">
+                    <span class="status-pill warn">needs_context</span>
+                    <span>alex</span>
+                    <span>No brief</span>
+                  </div>
+                </div>
+                <div class="task-item">
+                  <b>US Equity Watchlist Sync</b>
+                  <div class="task-meta">
+                    <span class="status-pill">published</span>
+                    <span>team</span>
+                    <span>Brief v2</span>
+                  </div>
+                </div>
+                <div class="task-item">
+                  <b>Meeting Transcript Import</b>
+                  <div class="task-meta">
+                    <span class="status-pill warn">stale_source</span>
+                    <span>ops</span>
+                    <span>Review</span>
+                  </div>
+                </div>
+              </div>
+            </aside>
+            <section class="task-detail">
+              <div class="detail-header">
+                <div>
+                  <h3>Portfolio AI Monitor MVP</h3>
+                  <p>Notion 是事实源；系统生成 task context brief，等待 owner review。</p>
+                </div>
+                <span class="status-pill">published brief</span>
+              </div>
+              <div class="source-strip">
+                <span class="source-token">Notion · notion_9af3</span>
+                <span class="source-token">Slack · slack_t34</span>
+                <span class="source-token">Meeting · 00:18:42</span>
+                <span class="source-token">Feedback · max</span>
+              </div>
+              <div class="detail-grid">
+                <div class="brief-card">
+                  <h4>Current Brief</h4>
+                  <div class="brief-mini-row">
+                    <b>Summary</b>
+                    <p>当前只验证 brief 质量，不进入自动推进 task。</p>
+                  </div>
+                  <div class="brief-mini-row">
+                    <b>Key Decision</b>
+                    <p>第一版不做新的 task 看板，Notion 仍是 source of truth。</p>
+                    <span class="source-ref">meeting_18#00:12:10</span>
+                  </div>
+                  <div class="brief-mini-row">
+                    <b>Blocker</b>
+                    <p>10 个真实 task 样本还未最终确定。</p>
+                    <span class="source-ref">slack_t34</span>
+                  </div>
+                  <div class="brief-mini-row">
+                    <b>Missing Context</b>
+                    <p>缺少 owner 对 accepted / partially accepted 标准的确认。</p>
+                  </div>
+                </div>
+                <div class="feedback-card">
+                  <h4>Review & Evolution</h4>
+                  <div class="feedback-compose">
+                    <label for="brief-feedback-demo">Submit brief feedback</label>
+                    <textarea id="brief-feedback-demo">Blocker 写错了，真正 blocker 是 10 个真实 task 样本还没定。</textarea>
+                    <div class="feedback-actions">
+                      <span>保存为 BriefFeedback</span>
+                      <button class="submit-feedback" type="button">Submit</button>
+                    </div>
+                  </div>
+                  <div class="feedback-item">
+                    <b>wrong_fact · max</b>
+                    <span>blocker 已修正为“10 个真实 task 样本还未最终确定”。</span>
+                  </div>
+                  <div class="feedback-item">
+                    <b>source status</b>
+                    <span>3 个 confirmed source，0 个 stale source，所有 key decision 有引用。</span>
+                  </div>
+                  <div class="feedback-item">
+                    <b>next generation rule</b>
+                    <span>下一版 brief 优先使用 owner feedback 修正后的 blocker。</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="bottom"><span>16</span><span>Demo UI: task list -> brief detail</span></div>
+      </section>
+
+      <section class="slide dark" data-title="质量防线">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Quality Guardrails</div>
+          <span>防止做成普通总结器</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Why This Works</p>
+          <h2>四条防线，解决四类核心风险。</h2>
+          <div class="grid four stack">
+            <div class="card"><h3>噪音</h3><p>thread / permalink / 人工绑定优先，channel 只做候选。</p></div>
+            <div class="card"><h3>幻觉</h3><p>关键结论必须通过 source ref 校验，否则不进入 brief。</p></div>
+            <div class="card"><h3>过期</h3><p>同步失败或旧快照必须标记 stale，不能假装最新。</p></div>
+            <div class="card"><h3>自主进化</h3><p>反馈结构化沉淀为规则和记忆，让下一轮 brief 自动变好。</p></div>
+          </div>
+        </div>
+        <div class="bottom"><span>17</span><span>Guardrails before automation</span></div>
+      </section>
+
+      <section class="slide" data-title="验收">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Validation</div>
+          <span>怎么判断 MVP 成功</span>
+        </div>
+        <div class="content center">
+          <p class="eyebrow">Success Criteria</p>
+          <h2>不要用同步量验收。<br />用 brief 是否减少翻资料时间验收。</h2>
+          <div class="grid three stack">
+            <div class="metric"><strong>10</strong><span>选 10 个真实 task 作为样本</span></div>
+            <div class="metric"><strong style="color: var(--green)">70%</strong><span>owner 评为 accepted 或 partially accepted</span></div>
+            <div class="metric"><strong style="color: var(--blue)">100%</strong><span>重要结论带 source reference</span></div>
+          </div>
+          <p class="lead">
+            额外观察：团队是否少翻 Notion / Slack / 会议记录；人类指出的缺失 context 是否被系统记录并用于下一轮改进。
+          </p>
+        </div>
+        <div class="bottom"><span>18</span><span>Measure usefulness</span></div>
+      </section>
+
+      <section class="slide" data-title="里程碑">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>MVP Milestones</div>
+          <span>按闭环交付</span>
+        </div>
+        <div class="content">
+          <p class="eyebrow">Build Order</p>
+          <h2>先能复现上下文，再生成 brief。</h2>
+          <div class="roadmap">
+            <div class="mile"><b>M1</b><strong>Notion 基础同步</strong><span>Task / page / source snapshot</span></div>
+            <div class="mile"><b>M2</b><strong>Slack 和会议绑定</strong><span>Thread / permalink / transcript</span></div>
+            <div class="mile"><b>M3</b><strong>Context 构建</strong><span>Chunk / summary / extracted facts</span></div>
+            <div class="mile"><b>M4</b><strong>Brief 生成</strong><span>JSON / Markdown / source ref 校验</span></div>
+            <div class="mile"><b>M5</b><strong>Feedback 回路</strong><span>Review / correction / versioning</span></div>
+          </div>
+        </div>
+        <div class="bottom"><span>19</span><span>Build the loop</span></div>
+      </section>
+
+      <section class="slide dark" data-title="结论">
+        <div class="top">
+          <div class="brand"><span class="mark"></span>Decision</div>
+          <span>团队内部结论</span>
+        </div>
+        <div class="content center">
+          <p class="eyebrow">Internal Decision</p>
+          <h2>第一版只为 task brief 质量负责。</h2>
+          <p class="lead">
+            Notion 保持事实源；系统只构建 AI 可用的上下文层；所有关键结论必须可追溯；
+            所有纠错必须进入反馈回路。brief 被验证有用后，再扩展到 proposal 和 human-approved action。
+          </p>
+          <div class="grid three stack">
+            <div class="metric"><strong>1</strong><span>确认 Notion task database</span></div>
+            <div class="metric"><strong>2</strong><span>选定 10 个真实 task</span></div>
+            <div class="metric"><strong>3</strong><span>绑定 Slack / Meeting 来源</span></div>
+          </div>
+        </div>
+        <div class="bottom"><span>20</span><span>Start narrow. Prove value.</span></div>
+      </section>
+    </main>
+
+    <nav class="controls" aria-label="Slide controls">
+      <button class="btn" id="prev" type="button" aria-label="Previous slide">‹</button>
+      <span class="counter" id="counter">1 / 20</span>
+      <button class="btn" id="next" type="button" aria-label="Next slide">›</button>
+    </nav>
+    <div class="progress"><div class="bar" id="bar"></div></div>
+
+    <script>
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const counter = document.getElementById("counter");
+      const bar = document.getElementById("bar");
+      let index = 0;
+
+      function showSlide(nextIndex) {
+        index = Math.max(0, Math.min(slides.length - 1, nextIndex));
+        slides.forEach((slide, slideIndex) => {
+          slide.classList.toggle("active", slideIndex === index);
+        });
+        counter.textContent = `${index + 1} / ${slides.length}`;
+        bar.style.width = `${((index + 1) / slides.length) * 100}%`;
+        document.title = `${slides[index].dataset.title} · AI Task Context Brief MVP`;
+      }
+
+      function showHashSlide() {
+        const requested = Number(window.location.hash.replace("#", ""));
+        if (Number.isInteger(requested) && requested >= 1) {
+          showSlide(requested - 1);
+        }
+      }
+
+      document.getElementById("prev").addEventListener("click", () => showSlide(index - 1));
+      document.getElementById("next").addEventListener("click", () => showSlide(index + 1));
+      window.addEventListener("hashchange", showHashSlide);
+
+      document.addEventListener("keydown", (event) => {
+        if (["ArrowRight", " ", "PageDown"].includes(event.key)) {
+          event.preventDefault();
+          showSlide(index + 1);
+        }
+        if (["ArrowLeft", "PageUp"].includes(event.key)) {
+          event.preventDefault();
+          showSlide(index - 1);
+        }
+        if (event.key === "Home") showSlide(0);
+        if (event.key === "End") showSlide(slides.length - 1);
+      });
+
+      showHashSlide();
+      if (!window.location.hash) showSlide(0);
+    </script>
+  </body>
+</html>
